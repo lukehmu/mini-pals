@@ -29,14 +29,15 @@ func _init() -> void:
 	for i in 20:
 		await physics_frame
 
-	await _shoot("01_front", Vector3(0, 1.2, 3.5), Vector3(0, 0.9, 0))
+	# The body idles facing -Z (Godot forward), so its front is the -Z side.
+	await _shoot("01_front", Vector3(0, 1.2, -3.5), Vector3(0, 0.9, 0))
 	await _shoot("02_side", Vector3(3.5, 1.2, 0), Vector3(0, 0.9, 0))
-	await _shoot("03_back", Vector3(0, 1.2, -3.5), Vector3(0, 0.9, 0))
+	await _shoot("03_back", Vector3(0, 1.2, 3.5), Vector3(0, 0.9, 0))
 	await _shoot("04_above", Vector3(0.1, 4.0, 0.1), Vector3(0, 0.5, 0))
 
 	await _hold("move_forward", 25)
 	await _shoot("05_walking_side", Vector3(3.5, 1.2, 0), Vector3(0, 0.9, 0), false)
-	await _shoot("06_walking_front", Vector3(0, 1.4, 3.5), Vector3(0, 0.9, 0), false)
+	await _shoot("06_walking_front", Vector3(0, 1.4, -3.5), Vector3(0, 0.9, 0), false)
 	_release("move_forward")
 
 	await _hold("jump", 1)
@@ -52,12 +53,68 @@ func _init() -> void:
 	var pal = get_nodes_in_group("pal")[0]
 	await _shoot_at("09_wolf", pal, Vector3(2.5, 1.2, 2.5))
 
+	# Facing: shoot from ahead of travel for each input. Expect the face.
+	await _walk_shot("14_face_forward", "move_forward", Vector3(0, 1.2, -3.5))
+	await _walk_shot("15_face_back", "move_back", Vector3(0, 1.2, 3.5))
+	await _walk_shot("16_face_left", "move_left", Vector3(-3.5, 1.2, 0))
+	await _walk_shot("17_face_right", "move_right", Vector3(3.5, 1.2, 0))
+
+	await _shoot_rig_and_throw()
+	await _shoot_wolf_walking()
+
 	await _shoot_ui()
 
 	print("SHOTS_WRITTEN=", _shots.size())
 	for s in _shots:
 		print("  ", s.name)
 	quit()
+
+
+## Walk in a direction, then shoot from ahead of the travel so the face
+## shows if (and only if) the model leads with it.
+func _walk_shot(name: String, action: String, offset: Vector3) -> void:
+	await _hold(action, 30)
+	await _shoot(name, offset, Vector3(0, 0.9, 0), false)
+	_release(action)
+	for i in 10:
+		await physics_frame
+
+
+## The gameplay rig: the camera must sit behind the player (back of head and
+## ears), and a thrown cube must fly away from it, into the scene.
+func _shoot_rig_and_throw() -> void:
+	await _hold("move_forward", 20)
+	_release("move_forward")
+	for i in 15:
+		await physics_frame
+	var rig_cam: Camera3D = _player.get_node("CameraPivot/SpringArm3D/Camera3D")
+	rig_cam.current = true
+	await _capture("18_rig_view")
+
+	get_root().get_node("Inventory").add("cube", 1)
+	_player._throw_cube()
+	for i in 12:
+		await physics_frame
+	await _capture("19_rig_throw")
+	_cam.current = true
+	for i in 60:
+		await physics_frame  # Let the cube land and free itself.
+
+
+## A wandering wolf must face its travel direction.
+func _shoot_wolf_walking() -> void:
+	# Untyped: naming Pal here would compile pal.gd before autoloads
+	# register (see CLAUDE.md), and its Audio reference then fails to resolve.
+	var wolf = get_nodes_in_group("pal")[0]
+	# Out of the player's flee radius, so WANDER sticks.
+	wolf.global_position = _player.global_position + Vector3(25, 0.5, 0)
+	await physics_frame
+	wolf.state = wolf.State.WANDER
+	wolf._target = wolf.global_position + Vector3(8, 0, 0)
+	for i in 40:
+		await physics_frame
+	# From ahead of the travel direction (+X), so we should see its face.
+	await _shoot_at("20_wolf_walking", wolf, Vector3(3.0, 1.0, 0))
 
 
 ## The workbench and its menu, which no camera angle would otherwise show.
